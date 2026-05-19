@@ -122,7 +122,7 @@ function setupEventListeners() {
     });
 
     // Швидкі фільтри (Chips)
-    document.querySelectorAll('.chip').forEach(chip => {
+    document.querySelectorAll('.filter-chips-group .chip').forEach(chip => {
         chip.addEventListener('click', (e) => {
             document.getElementById('filter-query').value = e.target.dataset.filter;
             // Якщо активовано режим конструктора, переключити на JSON
