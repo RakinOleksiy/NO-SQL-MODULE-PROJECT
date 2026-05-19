@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MongoDB Панель Керування</title>
+    <!-- Google Fonts: Outfit -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Custom Style -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    <!-- Тост-сповіщення (Toast notifications) -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- Екран підключення (Connection Screen) -->
+    <div id="connect-screen" class="modal-overlay active">
+        <div class="connect-card">
+            <div class="connect-header">
+                <div class="logo-icon">
+                    <i class="fa-solid fa-leaf"></i>
+                </div>
+                <h1>Підключення до MongoDB</h1>
+                <p>Введіть адресу підключення (URI) для вашого MongoDB сервера</p>
+            </div>
+            <div class="connect-body">
+                <div class="form-group">
+                    <label for="connection-uri">Адреса сервера (URI):</label>
+                    <div class="input-with-icon">
+                        <i class="fa-solid fa-link"></i>
+                        <input type="text" id="connection-uri" placeholder="mongodb://localhost:27017" value="mongodb://localhost:27017">
+                    </div>
+                    <small class="form-help">Наприклад: <code>mongodb://localhost:27017</code> або <code>mongodb+srv://user:pass@cluster.mongodb.net</code></small>
+                </div>
+                <button id="btn-connect" class="btn btn-primary btn-block">
+                    <span class="btn-text">Підключитися</span>
+                    <i class="fa-solid fa-arrow-right"></i>
+                </button>
+            </div>
+            <div class="connect-footer">
+                <p>Проєктна робота з NoSQL • Розробка застосунку CRUD</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Головний інтерфейс застосунку (App Layout) -->
+    <div id="app-layout" class="app-layout">
+        
+        <!-- Бокова панель (Sidebar) -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <div class="app-brand">
+                    <i class="fa-solid fa-database"></i>
+                    <span>MongoControl</span>
+                </div>
+            </div>
+
+            <div class="sidebar-section connection-info-box">
+                <div class="connection-status">
+                    <span class="status-dot online"></span>
+                    <span class="status-text">Підключено</span>
+                </div>
+                <div class="connection-uri" id="active-uri" title="mongodb://localhost:27017">mongodb://localhost:27017</div>
+                <button id="btn-disconnect" class="btn btn-outline btn-sm btn-block">
+                    <i class="fa-solid fa-plug-circle-xmark"></i>
+                    <span>Відключитися</span>
+                </button>
+            </div>
+
+            <!-- Розділ баз даних -->
+            <div class="sidebar-menu-wrapper">
+                <div class="sidebar-menu-header">
+                    <h3>Бази даних</h3>
+                    <button id="btn-refresh-dbs" class="btn-icon" title="Оновити список">
+                        <i class="fa-solid fa-arrows-rotate"></i>
+                    </button>
+                </div>
+                <ul class="sidebar-menu" id="databases-list">
+                    <li class="loading-placeholder">Завантаження...</li>
+                </ul>
+            </div>
+
+            <!-- Розділ колекцій -->
+            <div class="sidebar-menu-wrapper" id="collections-wrapper">
+                <div class="sidebar-menu-header">
+                    <h3>Колекції</h3>
+                    <button id="btn-add-collection" class="btn-icon" title="Створити колекцію" disabled>
+                        <i class="fa-solid fa-plus"></i>
+                    </button>
+                </div>
+                <ul class="sidebar-menu" id="collections-list">
+                    <li class="info-placeholder">Виберіть базу даних</li>
+                </ul>
+            </div>
+        </aside>
+
+        <!-- Основна панель (Main Panel) -->
+        <main class="main-content">
+            
+            <!-- Верхній бар (Top Bar) -->
+            <header class="top-bar">
+                <div class="breadcrumbs">
+                    <span class="breadcrumb-item"><i class="fa-solid fa-server"></i> Сервер</span>
+                    <span class="breadcrumb-separator"><i class="fa-solid fa-chevron-right"></i></span>
+                    <span class="breadcrumb-item active-db" id="breadcrumb-db">Без бази</span>
+                    <span class="breadcrumb-separator" id="breadcrumb-separator-coll"><i class="fa-solid fa-chevron-right"></i></span>
+                    <span class="breadcrumb-item active-coll" id="breadcrumb-coll">Без колекції</span>
+                </div>
+                <div class="top-bar-actions">
+                    <button id="btn-seed-db" class="btn btn-accent">
+                        <i class="fa-solid fa-wand-magic-sparkles"></i>
+                        <span>Створити демо-БД 'ShopDB'</span>
+                    </button>
+                </div>
+            </header>
+
+            <!-- Контент (Content Area) -->
+            <div class="content-body">
+                
+                <!-- Якщо колекцію не вибрано -->
+                <div id="no-selection-state" class="empty-state">
+                    <div class="empty-state-icon">
+                        <i class="fa-solid fa-folder-open"></i>
+                    </div>
+                    <h2>Базу даних або колекцію не вибрано</h2>
+                    <p>Будь ласка, виберіть базу даних та колекцію на боковій панелі ліворуч, щоб переглянути документи або виконати CRUD-операції. Або скористайтеся кнопкою зверху для швидкого розгортання демонстраційної бази.</p>
+                </div>
+
+                <!-- Якщо колекція вибрана -->
+                <div id="active-state" class="active-state hidden">
+                    
+                    <!-- ВКЛАДКИ (TABS) -->
+                    <div class="tabs-nav">
+                        <button class="tab-btn active" data-tab="tab-documents">
+                            <i class="fa-solid fa-file-code"></i>
+                            <span>Документи</span>
+                        </button>
+                        <button class="tab-btn" data-tab="tab-indexes">
+                            <i class="fa-solid fa-bolt"></i>
+                            <span>Індекси</span>
+                        </button>
+                        <button class="tab-btn" data-tab="tab-stats">
+                            <i class="fa-solid fa-chart-simple"></i>
+                            <span>Статистика та Схема</span>
+                        </button>
+                        <button class="tab-btn" data-tab="tab-aggregate">
+                            <i class="fa-solid fa-layer-group"></i>
+                            <span>Агрегація</span>
+                        </button>
+                    </div>
+
+                    <!-- ПАНЕЛЬ 1: ДОКУМЕНТИ -->
+                    <div id="tab-documents" class="tab-panel active">
+                        
+                        <!-- Панель пошуку та фільтрації -->
+                        <section class="card filter-card">
+                            <div class="card-header filter-toggle-header">
+                                <div class="card-title">
+                                    <i class="fa-solid fa-filter"></i>
+                                    <span>Параметри фільтрації документів</span>
+                                </div>
+                                <div class="filter-type-switch">
+                                    <button id="btn-filter-json" class="btn-toggle active">JSON-запит</button>
+                                    <button id="btn-filter-visual" class="btn-toggle">Конструктор</button>
+                                </div>
+                            </div>
+                            <div class="card-body">
+                                <!-- 1. Звичайний JSON фільтр -->
+                                <div id="filter-json-container" class="filter-mode-container">
+                                    <div class="filter-editor-wrapper">
+                                        <div class="filter-input-group">
+                                            <label for="filter-query">Фільтр у форматі JSON:</label>
+                                            <textarea id="filter-query" placeholder="{}"></textarea>
+                                        </div>
+                                        <div class="filter-chips-group">
+                                            <span class="chips-label">Швидкі приклади:</span>
+                                            <div class="chips-container">
+                                                <button class="chip" data-filter="{}">Усі документи</button>
+                                                <button class="chip" data-filter='{"category": "Електроніка"}'>category: "Електроніка"</button>
+                                                <button class="chip" data-filter='{"price": {"$gt": 15000}}'>price > 15 000</button>
+                                                <button class="chip" data-filter='{"$or": [{"stock": 0}, {"rating": {"$lt": 4.5}}]}'>Без складу або рейтинг &lt; 4.5</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 2. Візуальний конструктор фільтрів -->
+                                <div id="filter-visual-container" class="filter-mode-container hidden">
+                                    <div class="visual-query-builder">
+                                        <div class="builder-rows" id="builder-rows-container">
+                                            <!-- Рядки конструктора будуть додані динамічно через JS -->
+                                        </div>
+                                        <button id="btn-builder-add-row" class="btn btn-outline btn-sm">
+                                            <i class="fa-solid fa-plus"></i> Додати умову
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="filter-actions">
+                                    <div class="left-actions">
+                                        <button id="btn-search" class="btn btn-primary">
+                                            <i class="fa-solid fa-magnifying-glass"></i>
+                                            <span>Пошук</span>
+                                        </button>
+                                        <button id="btn-reset-filter" class="btn btn-outline">
+                                            <i class="fa-solid fa-rotate-left"></i>
+                                            <span>Скинути</span>
+                                        </button>
+                                        <button id="btn-explain" class="btn btn-warning-outline" title="Аналізувати швидкість та використання індексів">
+                                            <i class="fa-solid fa-gauge-high"></i>
+                                            <span>Пояснити запит (Explain)</span>
+                                        </button>
+                                    </div>
+                                    <div class="right-actions">
+                                        <button id="btn-add-doc-modal" class="btn btn-success">
+                                            <i class="fa-solid fa-plus"></i>
+                                            <span>Додати документ</span>
+                                        </button>
+                                        <button id="btn-add-many-modal" class="btn btn-success-outline">
+                                            <i class="fa-solid fa-layer-group"></i>
+                                            <span>Додати групу</span>
+                                        </button>
+                                        <button id="btn-delete-many-modal" class="btn btn-danger-outline">
+                                            <i class="fa-solid fa-trash-can"></i>
+                                            <span>Видалити групу</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- Панель інструментів відображення (Вигляд, Експорт/Імпорт) -->
+                        <div class="toolbar-docs">
+                            <div class="view-mode-selector">
+                                <button id="btn-view-cards" class="btn-view-mode active" title="Вигляд картками">
+                                    <i class="fa-solid fa-grip"></i> Картки
+                                </button>
+                                <button id="btn-view-table" class="btn-view-mode" title="Вигляд таблицею">
+                                    <i class="fa-solid fa-table-list"></i> Таблиця
+                                </button>
+                            </div>
+                            <div class="data-transfer-actions">
+                                <button id="btn-export" class="btn btn-outline btn-sm" title="Експорт поточного набору в JSON файл">
+                                    <i class="fa-solid fa-file-export"></i> Експорт
+                                </button>
+                                <label for="input-import-file" class="btn btn-outline btn-sm" title="Імпортувати JSON файл">
+                                    <i class="fa-solid fa-file-import"></i> Імпорт
+                                </label>
+                                <input type="file" id="input-import-file" accept=".json" class="hidden">
+                            </div>
+                        </div>
+
+                        <!-- Заголовок результатів та список документів -->
+                        <div class="results-header">
+                            <h2>Документи в колекції (<span id="docs-count">0</span>)</h2>
+                        </div>
+
+                        <!-- Відображення картками -->
+                        <div id="documents-container" class="documents-grid">
+                            <!-- Документи будуть додані динамічно через JS -->
+                        </div>
+
+                        <!-- Відображення таблицею -->
+                        <div id="documents-table-container" class="table-responsive hidden">
+                            <table class="data-table" id="documents-table">
+                                <thead id="documents-table-thead">
+                                    <!-- Динамічні заголовки колонок -->
+                                </thead>
+                                <tbody id="documents-table-tbody">
+                                    <!-- Динамічні рядки документів -->
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div id="no-documents-state" class="empty-state inner-empty hidden">
+                            <div class="empty-state-icon">
+                                <i class="fa-solid fa-inbox"></i>
+                            </div>
+                            <h2>Документів не знайдено</h2>
+                            <p>Документи відсутні або жоден запис не відповідає заданому фільтру.</p>
+                        </div>
+                    </div>
+
+                    <!-- ПАНЕЛЬ 2: ІНДЕКСИ -->
+                    <div id="tab-indexes" class="tab-panel">
+                        <div class="indexes-layout">
+                            
+                            <!-- Список наявних індексів -->
+                            <div class="card index-list-card">
+                                <div class="card-header">
+                                    <div class="card-title">
+                                        <i class="fa-solid fa-bolt"></i>
+                                        <span>Існуючі індекси в колекції</span>
+                                    </div>
+                                    <button id="btn-refresh-indexes" class="btn-icon" title="Оновити індекси">
+                                        <i class="fa-solid fa-arrows-rotate"></i>
+                                    </button>
+                                </div>
+                                <div class="card-body no-padding">
+                                    <div class="table-responsive">
+                                        <table class="data-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Назва</th>
+                                                    <th>Ключ(і)</th>
+                                                    <th>Унікальний</th>
+                                                    <th>Версія</th>
+                                                    <th>Дії</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="indexes-table-tbody">
+                                                <tr>
+                                                    <td colspan="5" class="text-center text-muted">Завантаження індексів...</td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Форма створення індексу -->
+                            <div class="card index-create-card">
+                                <div class="card-header">
+                                    <div class="card-title">
+                                        <i class="fa-solid fa-circle-plus"></i>
+                                        <span>Створити новий індекс</span>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    <div class="form-group">
+                                        <label for="new-index-field">Назва поля для індексування:</label>
+                                        <input type="text" id="new-index-field" placeholder="Наприклад: price або rating">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="new-index-direction">Напрямок сортування:</label>
+                                        <select id="new-index-direction">
+                                            <option value="1">Зростання (Ascending)</option>
+                                            <option value="-1">Спадання (Descending)</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="checkbox-container">
+                                            <input type="checkbox" id="new-index-unique">
+                                            <span>Унікальний індекс (Unique index)</span>
+                                        </label>
+                                        <small class="form-help">Запобігає збереженню повторюваних значень у цьому полі.</small>
+                                    </div>
+                                    <button id="btn-confirm-create-index" class="btn btn-primary btn-block">
+                                        <i class="fa-solid fa-plus"></i> Створити індекс
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ПАНЕЛЬ 4: АГРЕГАЦІЯ -->
+                    <div id="tab-aggregate" class="tab-panel">
+                        <div class="aggregate-layout">
+                            <!-- Конструктор та керування -->
+                            <div class="card aggregate-control-card">
+                                <div class="card-header">
+                                    <div class="card-title">
+                                        <i class="fa-solid fa-layer-group"></i>
+                                        <span>Конвеєр агрегації (Aggregation Pipeline)</span>
+                                    </div>
+                                </div>
+                                <div class="card-body">
+                                    <div class="form-group">
+                                        <label for="aggregate-pipeline-json">Конвеєр агрегації у форматі JSON (масив стадій):</label>
+                                        <textarea id="aggregate-pipeline-json" class="code-editor" style="height: 200px;" placeholder="[&#10;  {&#10;    &quot;$match&quot;: { &quot;category&quot;: &quot;Електроніка&quot; }&#10;  },&#10;  {&#10;    &quot;$group&quot;: {&#10;      &quot;_id&quot;: &quot;$category&quot;,&#10;      &quot;avgPrice&quot;: { &quot;$avg&quot;: &quot;$price&quot; },&#10;      &quot;totalCount&quot;: { &quot;$sum&quot;: 1 }&#10;    }&#10;  }&#10;]"></textarea>
+                                    </div>
+                                    
+                                    <div class="agg-templates-group">
+                                        <span class="chips-label">Швидкі шаблони:</span>
+                                        <div class="chips-container animate-fade-in">
+                                            <button class="chip btn-agg-template" data-template="group-avg">Групування та середня ціна</button>
+                                            <button class="chip btn-agg-template" data-template="match-project">Фільтрація та проекція полів</button>
+                                            <button class="chip btn-agg-template" data-template="sort-limit">Найдорожчі товари (сортування)</button>
+                                        </div>
+                                    </div>
+
+                                    <div class="filter-actions" style="margin-top: 15px; padding: 0;">
+                                        <button id="btn-run-aggregate" class="btn btn-primary">
+                                            <i class="fa-solid fa-play"></i> Виконати конвеєр
+                                        </button>
+                                        <button id="btn-reset-aggregate" class="btn btn-outline">
+                                            <i class="fa-solid fa-rotate-left"></i> Очистити
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Результати агрегації -->
+                            <div class="card aggregate-results-card">
+                                <div class="card-header">
+                                    <div class="card-title">
+                                        <i class="fa-solid fa-square-poll-horizontal"></i>
+                                        <span>Результати агрегації (<span id="agg-results-count">0</span>)</span>
+                                    </div>
+                                </div>
+                                <div class="card-body" id="aggregate-results-container" style="max-height: 480px; overflow-y: auto;">
+                                    <div class="text-center text-muted py-5">
+                                        <i class="fa-solid fa-circle-info fa-2x"></i>
+                                        <p style="margin-top: 10px;">Введіть масив стадій агрегації та натисніть "Виконати конвеєр".</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ПАНЕЛЬ 3: СТАТИСТИКА ТА СХЕМА -->
+                    <div id="tab-stats" class="tab-panel">
+                        <!-- Метрики статистики -->
+                        <div class="stats-grid" id="stats-summary-grid">
+                            <div class="stat-box">
+                                <div class="stat-header">
+                                    <span class="stat-title">Кількість документів</span>
+                                    <i class="fa-solid fa-file-csv"></i>
+                                </div>
+                                <div class="stat-value" id="stat-val-count">0</div>
+                                <div class="stat-desc">Загальна к-ть записів у колекції</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-header">
+                                    <span class="stat-title">Розмір даних</span>
+                                    <i class="fa-solid fa-database"></i>
+                                </div>
+                                <div class="stat-value" id="stat-val-size">0 KB</div>
+                                <div class="stat-desc">Об'єм, який займає колекція на диску</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-header">
+                                    <span class="stat-title">Сер. розмір документа</span>
+                                    <i class="fa-solid fa-file-circle-check"></i>
+                                </div>
+                                <div class="stat-value" id="stat-val-avg-size">0 B</div>
+                                <div class="stat-desc">Середній розмір одного об'єкта</div>
+                            </div>
+                            <div class="stat-box">
+                                <div class="stat-header">
+                                    <span class="stat-title">Загальний розмір індексів</span>
+                                    <i class="fa-solid fa-bolt-lightning"></i>
+                                </div>
+                                <div class="stat-value" id="stat-val-index-size">0 KB</div>
+                                <div class="stat-desc">Сумарний розмір усіх індексів</div>
+                            </div>
+                        </div>
+
+                        <!-- Аналізатор схеми даних -->
+                        <div class="card schema-analyzer-card">
+                            <div class="card-header">
+                                <div class="card-title">
+                                    <i class="fa-solid fa-flask"></i>
+                                    <span>Аналізатор схеми даних (по перших 100 документах)</span>
+                                </div>
+                                <button id="btn-analyze-schema" class="btn btn-outline btn-sm">
+                                    <i class="fa-solid fa-magnifying-glass-chart"></i> Аналізувати
+                                </button>
+                            </div>
+                            <div class="card-body no-padding">
+                                <div class="table-responsive">
+                                    <table class="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th>Поле</th>
+                                                <th>Виявлені типи</th>
+                                                <th>Входження (%)</th>
+                                                <th>Входження (К-ть)</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="schema-table-tbody">
+                                            <tr>
+                                                <td colspan="4" class="text-center text-muted">Натисніть кнопку "Аналізувати" для сканування структури документів.</td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+            </div>
+        </main>
+    </div>
+
+    <!-- МОДАЛЬНІ ВІКНА (MODALS) -->
+
+    <!-- 1. Модальне вікно створення колекції -->
+    <div id="modal-create-collection" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Створити нову колекцію</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-collection-name">Назва колекції:</label>
+                    <input type="text" id="new-collection-name" placeholder="Введіть назву...">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-create-collection" class="btn btn-primary">Створити</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Модальне вікно створення ОДНОГО документа -->
+    <div id="modal-add-doc" class="modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h2>Додати новий документ (Insert One)</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-doc-json">Тіло документа у форматі JSON:</label>
+                    <textarea id="new-doc-json" class="code-editor" placeholder='{
+    "name": "Новий товар",
+    "price": 100,
+    "stock": 10
+}'></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-add-doc" class="btn btn-success">Додати</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 3. Модальне вікно створення ГРУПИ документів -->
+    <div id="modal-add-many" class="modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h2>Додати групу документів (Insert Many)</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="new-docs-json">Масив документів у форматі JSON (має бути у квадратних дужках):</label>
+                    <textarea id="new-docs-json" class="code-editor" placeholder='[
+    { "name": "Товар А", "price": 120 },
+    { "name": "Товар Б", "price": 250 }
+]'></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-add-many" class="btn btn-success">Додати групу</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. Модальне вікно редагування документа -->
+    <div id="modal-edit-doc" class="modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h2>Редагувати документ (Update One)</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="form-group">
+                    <label>Ідентифікатор документа (_id):</label>
+                    <input type="text" id="edit-doc-id" readonly class="readonly-input">
+                </div>
+                <div class="form-group">
+                    <label for="edit-doc-json">Дані для оновлення (поля для $set):</label>
+                    <textarea id="edit-doc-json" class="code-editor"></textarea>
+                    <small class="form-help">Введіть нові значення полів. Інші поля документа залишаться без змін.</small>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-edit-doc" class="btn btn-primary">Зберегти зміни</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 5. Модальне вікно підтвердження видалення одного документа -->
+    <div id="modal-delete-doc" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Видалити документ?</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <p>Ви дійсно бажаєте видалити документ із _id: <strong id="delete-doc-id-label"></strong>?</p>
+                <p class="text-danger"><i class="fa-solid fa-triangle-exclamation"></i> Цю дію не можна буде скасувати!</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-delete-doc" class="btn btn-danger">Видалити</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. Модальне вікно підтвердження видалення індексу -->
+    <div id="modal-delete-index" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Видалити індекс?</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <p>Ви дійсно бажаєте видалити індекс з назвою: <strong id="delete-index-name-label"></strong>?</p>
+                <p class="text-danger"><i class="fa-solid fa-triangle-exclamation"></i> Це може уповільнити виконання пошукових запитів!</p>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-delete-index" class="btn btn-danger">Видалити індекс</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. Модальне вікно видалення групи документів -->
+    <div id="modal-delete-many" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Видалити групу документів за фільтром?</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <p>Будуть видалені всі документи, що відповідають поточному фільтру:</p>
+                <pre class="filter-preview" id="delete-many-filter-preview">{}</pre>
+                <div id="delete-all-warning" class="warning-box hidden">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <div>
+                        <strong>УВАГА!</strong> Ви намагаєтеся видалити абсолютно ВСІ документи у колекції.
+                        <label class="checkbox-container">
+                            <input type="checkbox" id="confirm-delete-all">
+                            <span>Так, я розумію ризики і хочу очистити колекцію.</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-outline close-modal">Скасувати</button>
+                <button id="btn-confirm-delete-many" class="btn btn-danger">Видалити групу</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 8. Модальне вікно Explain Plan -->
+    <div id="modal-explain" class="modal">
+        <div class="modal-content modal-lg">
+            <div class="modal-header">
+                <h2>Аналіз плану виконання запиту (Explain Plan)</h2>
+                <button class="close-modal"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+            <div class="modal-body">
+                <div class="explain-summary-grid">
+                    <div class="explain-card" id="explain-card-scan">
+                        <div class="explain-card-title">Тип сканування</div>
+                        <div class="explain-card-value" id="explain-val-scan">-</div>
+                        <div class="explain-card-desc" id="explain-desc-scan">-</div>
+                    </div>
+                    <div class="explain-card">
+                        <div class="explain-card-title">Час виконання</div>
+                        <div class="explain-card-value" id="explain-val-time">0 ms</div>
+                        <div class="explain-card-desc">Час розрахунку на сервері БД</div>
+                    </div>
+                    <div class="explain-card">
+                        <div class="explain-card-title">Документів перевірено</div>
+                        <div class="explain-card-value" id="explain-val-examined">0</div>
+                        <div class="explain-card-desc">Docs Examined</div>
+                    </div>
+                    <div class="explain-card">
+                        <div class="explain-card-title">Повернуто документів</div>
+                        <div class="explain-card-value" id="explain-val-returned">0</div>
+                        <div class="explain-card-desc">Docs Returned</div>
+                    </div>
+                </div>
+
+                <div class="explain-recommendation-box" id="explain-recommendation">
+                    <i class="fa-solid fa-circle-check"></i>
+                    <div>
+                        <strong>Рекомендація:</strong>
+                        <p id="explain-recommendation-text">Запит працює швидко та оптимально.</p>
+                    </div>
+                </div>
+
+                <div class="form-group" style="margin-top: 15px;">
+                    <label>Повний системний лог плану (Explain JSON):</label>
+                    <textarea id="explain-full-json" class="code-editor" style="height: 180px;" readonly></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-primary close-modal">Зрозуміло</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
